@@ -8,6 +8,7 @@
     "server": "node server/index.js",
     "build": "vite build",
     "lint": "oxlint",
+    "test": "node server/tests/regressionSuite.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

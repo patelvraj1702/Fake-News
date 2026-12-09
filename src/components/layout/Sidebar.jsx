@@ -3,14 +3,12 @@ import { useAuth } from '../../context/AuthContext';
 import { VeriScopeLogo } from '../common/VeriScopeLogo';
 import './Sidebar.css';
 
-const SECTIONS = [
+const USER_SECTIONS = [
   {
     heading: 'VERIFY',
     items: [
       { label: 'Dashboard', path: '/dashboard' },
-      { label: 'Fact Check', path: '/check' },
-      { label: 'Evidence Benchmark', path: '/admin/ml' },
-      { label: 'Source Explorer', path: '/admin/sources' }
+      { label: 'Fact Check', path: '/check' }
     ]
   },
   {
@@ -19,18 +17,23 @@ const SECTIONS = [
       { label: 'Proof Archive', path: '/history' },
       { label: 'Saved Cases', path: '/saved' }
     ]
-  },
-  {
-    heading: 'ORGANIZATION',
-    items: [
-      { label: 'Analytics', path: '/admin/analytics' },
-      { label: 'Team Workspace', path: '/profile' }
-    ]
   }
 ];
 
+const ADMIN_SECTION = {
+  heading: 'ADMINISTRATION',
+  items: [
+    { label: 'Evidence Benchmark', path: '/admin/ml' },
+    { label: 'Source Explorer', path: '/admin/sources' },
+    { label: 'Analytics', path: '/admin/analytics' }
+  ]
+};
+
 export const Sidebar = ({ open, onClose }) => {
   const { user } = useAuth();
+  const visibleSections = user?.role === 'admin'
+    ? [...USER_SECTIONS, ADMIN_SECTION]
+    : USER_SECTIONS;
 
   return (
     <>
@@ -43,7 +46,7 @@ export const Sidebar = ({ open, onClose }) => {
         </div>
 
         <nav className="sidebar-nav">
-          {SECTIONS.map((section, idx) => (
+          {visibleSections.map((section, idx) => (
             <div key={idx} className="sidebar-group">
               <div className="sidebar-group-heading">{section.heading}</div>
               {section.items.map(item => (
@@ -62,11 +65,7 @@ export const Sidebar = ({ open, onClose }) => {
 
         <div className="sidebar-footer">
           <div className="sidebar-footer-links">
-            <NavLink to="/history" className="sidebar-footer-link">
-              <span>Notifications</span>
-              <span className="sidebar-badge-count">3</span>
-            </NavLink>
-            <NavLink to="/profile" className="sidebar-footer-link">
+            <NavLink to="/profile" className="sidebar-footer-link" onClick={onClose}>
               <span>Settings</span>
             </NavLink>
           </div>

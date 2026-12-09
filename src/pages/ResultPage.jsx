@@ -1,21 +1,50 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { Sparkles, Zap, SlidersHorizontal } from 'lucide-react';
 import { UserLayout } from '../components/layout/UserLayout';
 import { proofDeskService } from '../services/api';
+import {
+  AiOverviewCard,
+  SimpleBreakdownView,
+  QuickSummaryView
+} from '../components/verdict/SimpleVerdictViews';
+import { getOverallAssessment, sanitizeDisplayText } from '../utils/verdictHelpers';
 import './ResultPage.css';
 
-const VERDICT_FILTERS = ['ALL', 'SUPPORTED', 'PARTIALLY SUPPORTED', 'CONTRADICTED', 'MIXED EVIDENCE', 'UNVERIFIED'];
+const VERDICT_FILTERS = ['ALL', 'SUPPORTED', 'PARTIALLY SUPPORTED', 'WIDELY REPORTED UNVERIFIED', 'CONTRADICTED', 'MIXED EVIDENCE', 'UNVERIFIED', 'SATIRE'];
+const VIEW_MODES = [
+  { id: 'simple', label: 'Simple View', hint: 'Easy to read & plain English', Icon: Sparkles },
+  { id: 'quick', label: 'Quick Summary', hint: '10-second verdict', Icon: Zap },
+  { id: 'expert', label: 'Expert Desk', hint: 'Formulas & full data', Icon: SlidersHorizontal }
+];
 
 export default function ResultPage() {
   const { id } = useParams();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('veriscope_verdict_view') || 'simple';
+    } catch {
+      return 'simple';
+    }
+  });
+  const [simpleFilter, setSimpleFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('table');
   const [verdictFilter, setVerdictFilter] = useState('ALL');
   const [expandedClaimId, setExpandedClaimId] = useState(null);
   const [diffData, setDiffData] = useState(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [saved, setSaved] = useState(false);
+
+  const handleChangeViewMode = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('veriscope_verdict_view', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     async function loadReport() {
@@ -42,7 +71,7 @@ export default function ResultPage() {
     try {
       const res = await proofDeskService.toggleBookmark(id);
       setSaved(res.isSaved);
-    } catch (e) {
+    } catch {
       setSaved(!saved);
     }
   };
@@ -58,6 +87,17 @@ export default function ResultPage() {
     } finally {
       setDiffLoading(false);
     }
+  };
+
+  const handleSubmitFeedback = async ({ issueType, comment }) => {
+    if (!report) return;
+    await proofDeskService.submitFeedback({
+      reportId: report.id,
+      url: report.url,
+      headline: report.headline,
+      issueType,
+      comment
+    });
   };
 
   if (loading) {
@@ -86,8 +126,10 @@ export default function ResultPage() {
   }
 
   const shortJobId = report.id.length > 8 ? report.id.slice(0, 8) : report.id;
-  const verifiedCount = (report.counts?.supported || 0) + (report.counts?.partiallySupported || 0) || report.counts?.verified || 0;
-  const totalCount = report.counts?.total || report.claims?.length || 1;
+  const verifiedCount = report.counts?.supported || report.counts?.verified || 0;
+  const totalCount = report.counts?.total ?? report.claims?.length ?? 0;
+  const isSatireReport = Boolean(report.satireDetected || report.articleType === 'SATIRE' || report.credibilityScore === null);
+  const isFactCheckReport = Boolean(report.isFactCheckArticle || report.articleType === 'FACT_CHECK');
   const completedDate = new Date(report.scannedAt).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -110,36 +152,116 @@ export default function ResultPage() {
     analysisDurationMs: 2400
   };
 
+  const overall = getOverallAssessment(report, verifiedCount, totalCount);
+
   return (
     <UserLayout>
       <div className="reference-check-page">
-        {/* Top Header */}
-        <div className="ref-header">
-          <div className="ref-header-left">
-            <h1 className="ref-title">Reference Check Results</h1>
-            <div className="ref-meta-line">
-              <span className="ref-job-id">
-                Job ID: <span className="ref-job-id-code">{report.id} ({shortJobId})</span>
-              </span>
-              <span className="ref-date">Completed on: {completedDate}</span>
-            </div>
+        {/* Top View Mode Switcher Bar */}
+        <div className="verdict-mode-bar">
+          <div className="verdict-mode-intro">
+            <span className="verdict-mode-kicker">VERDICT REPORT</span>
+            <h1 className="verdict-mode-title">
+              {viewMode === 'expert' ? 'Reference Check Results' : 'Fact-Check Verdict'}
+            </h1>
           </div>
 
-          {/* Top Badges */}
-          <div className="ref-header-right">
-            <div className="ref-stat-pill pill-verified">
-              <span className="pill-label">VERIFIED</span>
-              <span className="pill-number">{verifiedCount}</span>
-            </div>
-            <div className="ref-stat-pill pill-total">
-              <span className="pill-label">TOTAL</span>
-              <span className="pill-number">{totalCount}</span>
-            </div>
+          <div className="verdict-mode-toggle" role="tablist" aria-label="Verdict view versions">
+            {VIEW_MODES.map(({ id: modeId, label, hint, Icon }) => {
+              const isActive = viewMode === modeId;
+              return (
+                <button
+                  key={modeId}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`verdict-mode-btn ${isActive ? 'active' : ''}`}
+                  onClick={() => handleChangeViewMode(modeId)}
+                  title={hint}
+                >
+                  <Icon size={15} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Real Multi-Source Search Telemetry Bar */}
-        <div className="search-telemetry-banner">
+        {/* Grounded AI Overview above all verdict/search views */}
+        <AiOverviewCard report={report} />
+
+        {/* VERSION 1: Simple User-Friendly View (Default) */}
+        {viewMode === 'simple' && (
+          <SimpleBreakdownView
+            report={report}
+            claims={claims}
+            overall={overall}
+            verifiedCount={verifiedCount}
+            totalCount={totalCount}
+            saved={saved}
+            onToggleSave={handleToggleSave}
+            onCheckDiff={handleCheckDiff}
+            diffLoading={diffLoading}
+            diffData={diffData}
+            expandedClaimId={expandedClaimId}
+            setExpandedClaimId={setExpandedClaimId}
+            simpleFilter={simpleFilter}
+            setSimpleFilter={setSimpleFilter}
+            onSubmitFeedback={handleSubmitFeedback}
+          />
+        )}
+
+        {/* VERSION 2: Quick 10-Second Summary View */}
+        {viewMode === 'quick' && (
+          <QuickSummaryView
+            report={report}
+            claims={claims}
+            overall={overall}
+            verifiedCount={verifiedCount}
+            totalCount={totalCount}
+            saved={saved}
+            onToggleSave={handleToggleSave}
+            onCheckDiff={handleCheckDiff}
+            diffLoading={diffLoading}
+            diffData={diffData}
+            onSwitchToSimple={() => handleChangeViewMode('simple')}
+            onSubmitFeedback={handleSubmitFeedback}
+          />
+        )}
+
+        {/* VERSION 3: Full Expert Proof Desk View */}
+        {viewMode === 'expert' && (
+          <>
+            {/* Top Header */}
+            <div className="ref-header">
+              <div className="ref-header-left">
+                <div className="ref-meta-line">
+                  <span className="ref-job-id">
+                    Job ID: <span className="ref-job-id-code">{report.id} ({shortJobId})</span>
+                  </span>
+                  <span className="ref-date">Completed on: {completedDate}</span>
+                </div>
+              </div>
+
+              {/* Top Badges */}
+              <div className="ref-header-right">
+                <div className="ref-stat-pill pill-verified">
+                  <span className="pill-label">
+                    {isSatireReport ? 'SATIRE' : isFactCheckReport ? 'FINDINGS' : 'VERIFIED'}
+                  </span>
+                  <span className="pill-number">
+                    {isSatireReport ? 'N/A' : isFactCheckReport ? totalCount : verifiedCount}
+                  </span>
+                </div>
+                <div className="ref-stat-pill pill-total">
+                  <span className="pill-label">{isSatireReport ? 'FICTIONAL' : 'TOTAL'}</span>
+                  <span className="pill-number">{totalCount}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Real Multi-Source Search Telemetry Bar */}
+            <div className="search-telemetry-banner">
           <div className="telemetry-item">
             <span className="telemetry-label">NEWS SOURCES INDEXED:</span>
             <strong className="telemetry-val">{telemetry.uniqueArticlesRetrieved} articles</strong>
@@ -178,8 +300,18 @@ export default function ResultPage() {
               <span className="meta-tag">Timestamp: {new Date(report.scannedAt).toLocaleTimeString()}</span>
             </div>
             <div className="credibility-badge-box">
-              <span className="credibility-num">{report.credibilityScore}</span>
-              <span className="credibility-label">/100 Credibility</span>
+              <span className="credibility-num">
+                {report.satireDetected || report.articleType === 'SATIRE' || report.credibilityScore === null
+                  ? 'N/A'
+                  : report.credibilityScore}
+              </span>
+              <span className="credibility-label">
+                {report.satireDetected || report.articleType === 'SATIRE' || report.credibilityScore === null
+                  ? 'Satire / Parody'
+                  : report.articleType === 'FACT_CHECK'
+                    ? '/100 Investigation'
+                    : '/100 Credibility'}
+              </span>
             </div>
           </div>
 
@@ -192,10 +324,10 @@ export default function ResultPage() {
               {report.scoreFormulaExplanation || 'Score = 50 + 40*(Supported/Total) + 20*(Partially/Total) - 50*(Contradicted/Total) - 10*(Sensationalism/100)'}
             </p>
             <div className="disclosure-metrics-grid">
-              <div>Factual Coverage: <strong>{report.indicators?.factualCoverage || '85%'}</strong></div>
-              <div>Supported Ratio: <strong>{report.indicators?.claimSupportRatio || '75%'}</strong></div>
+              <div>Factual Coverage: <strong>{report.indicators?.factualCoverage ?? 'N/A'}</strong></div>
+              <div>Supported Ratio: <strong>{report.indicators?.claimSupportRatio ?? 'N/A'}</strong></div>
               <div>Contradictions Found: <strong>{report.indicators?.contradictionFlag ? 'YES (Flagged)' : 'None'}</strong></div>
-              <div>Domain Transparency: <strong>{report.domainTransparency?.score || 85}/100</strong></div>
+              <div>Domain Transparency: <strong>{report.domainTransparency?.score ?? 0}/100</strong></div>
             </div>
           </div>
 
@@ -234,7 +366,7 @@ export default function ResultPage() {
             className={`proof-tab-btn ${activeTab === 'transparency' ? 'active' : ''}`}
             onClick={() => setActiveTab('transparency')}
           >
-            Domain Transparency ({report.domainTransparency?.score || 85}/100)
+            Domain Transparency ({report.domainTransparency?.score ?? 0}/100)
           </button>
           <button
             className={`proof-tab-btn ${activeTab === 'sensationalism' ? 'active' : ''}`}
@@ -292,9 +424,8 @@ export default function ResultPage() {
                   const isExpanded = expandedClaimId === claim.id;
 
                   return (
-                    <>
+                    <React.Fragment key={claim.id}>
                       <tr
-                        key={claim.id}
                         className={`clickable-row ${isExpanded ? 'row-expanded' : ''}`}
                         onClick={() => setExpandedClaimId(isExpanded ? null : claim.id)}
                       >
@@ -323,6 +454,16 @@ export default function ResultPage() {
                           <div className="claim-reason-sub">
                             {claim.verdict?.verdictReason}
                           </div>
+                          {claim.verdict?.attribution && claim.verdict?.substance && (
+                            <div className="claim-reason-sub" style={{ marginTop: '0.25rem' }}>
+                              <strong>Attribution:</strong> {claim.verdict.attribution.label} · <strong>Substance:</strong> {claim.verdict.substance.label}
+                            </div>
+                          )}
+                          {claim.verdict?.temporalComponents?.isCompoundTemporalClaim && (
+                            <div className="claim-reason-sub" style={{ marginTop: '0.25rem' }}>
+                              <strong>{claim.verdict.temporalComponents.historical?.label}:</strong> {claim.verdict.temporalComponents.historical?.status} · <strong>{claim.verdict.temporalComponents.currentStatus?.label}:</strong> {claim.verdict.temporalComponents.currentStatus?.status}
+                            </div>
+                          )}
                         </td>
 
                         {/* Sources Found */}
@@ -371,7 +512,7 @@ export default function ResultPage() {
                               <div className="detail-header-row">
                                 <h4 className="detail-title">COVERAGE ACROSS SOURCES FOR THIS CLAIM</h4>
                                 <span className="detail-meta">
-                                  {cov.distinctPublishersCount || 0} distinct publishers · {cov.independentSourcesCount || 0} independent sources
+                                  {cov.distinctPublishersCount || 0} distinct publishers · {cov.independentSourcesCount || 0} relevant independent ({cov.supportingIndependentSourcesCount ?? 0} supporting, {cov.discussingIndependentSourcesCount ?? 0} discussing{cov.contradictingIndependentSourcesCount ? `, ${cov.contradictingIndependentSourcesCount} contradicting` : ''})
                                 </span>
                               </div>
 
@@ -407,11 +548,11 @@ export default function ResultPage() {
                                       </div>
 
                                       <div className="source-article-title">
-                                        "{src.articleTitle}"
+                                        "{sanitizeDisplayText(src.articleTitle)}"
                                       </div>
 
                                       <blockquote className="source-excerpt">
-                                        "{src.snippet}"
+                                        "{sanitizeDisplayText(src.snippet) || sanitizeDisplayText(src.articleTitle)}"
                                       </blockquote>
 
                                       <div className="source-relevance-note">
@@ -429,7 +570,7 @@ export default function ResultPage() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -466,10 +607,11 @@ export default function ResultPage() {
                       <div className="coverage-metrics-strip">
                         <span>Total Sources: <strong>{cov.totalSourcesFound || 0}</strong></span>
                         <span>Distinct Publishers: <strong>{cov.distinctPublishersCount || 0}</strong></span>
-                        <span>Independent Publishers: <strong>{cov.independentSourcesCount || 0}</strong></span>
-                        <span>Supporting: <strong style={{ color: '#047857' }}>{sup.length}</strong></span>
-                        <span>Contradicting: <strong style={{ color: '#b91c1c' }}>{con.length}</strong></span>
-                        <span>Discussing: <strong>{dis.length}</strong></span>
+                        <span>Total Independent Publishers: <strong>{cov.independentSourcesCount || 0}</strong></span>
+                        <span>Supporting Independent: <strong style={{ color: '#047857' }}>{cov.supportingIndependentSourcesCount ?? 0}</strong></span>
+                        <span>Discussing Independent: <strong>{cov.discussingIndependentSourcesCount ?? 0}</strong></span>
+                        <span>Contradicting Independent: <strong style={{ color: '#b91c1c' }}>{cov.contradictingIndependentSourcesCount ?? 0}</strong></span>
+                        <span>Articles (S/D/C): <strong>{sup.length}/{dis.length}/{con.length}</strong></span>
                       </div>
 
                       {sources.length > 0 ? (
@@ -482,8 +624,8 @@ export default function ResultPage() {
                                   {art.stance}
                                 </span>
                               </div>
-                              <div className="cov-headline">"{art.articleTitle}"</div>
-                              <p className="cov-snippet">"{art.snippet}"</p>
+                              <div className="cov-headline">"{sanitizeDisplayText(art.articleTitle)}"</div>
+                              <p className="cov-snippet">"{sanitizeDisplayText(art.snippet) || sanitizeDisplayText(art.articleTitle)}"</p>
                               <div className="cov-footer">
                                 <span className="cov-date">
                                   {new Date(art.publishedAt).toLocaleDateString()}
@@ -517,7 +659,7 @@ export default function ResultPage() {
             </p>
 
             <div className="transparency-score-banner">
-              <div className="transparency-score-val">{report.domainTransparency?.score || 85}</div>
+              <div className="transparency-score-val">{report.domainTransparency?.score ?? 0}</div>
               <div className="transparency-score-meta">
                 <span className="transparency-score-label">Domain Transparency Scorecard</span>
                 <span className="transparency-score-desc">
@@ -556,7 +698,7 @@ export default function ResultPage() {
 
             <div className="sensationalism-meter-row">
               <span className="sensational-score-label">Sensationalism / Clickbait Score:</span>
-              <strong className="sensational-score-num">{report.sensationalism?.clickbaitScore || 8} / 100</strong>
+              <strong className="sensational-score-num">{report.sensationalism?.clickbaitScore ?? 0} / 100</strong>
             </div>
 
             {report.sensationalism?.flaggedPhrases && report.sensationalism.flaggedPhrases.length > 0 ? (
@@ -615,6 +757,8 @@ export default function ResultPage() {
               </div>
             )}
           </div>
+        )}
+          </>
         )}
       </div>
     </UserLayout>

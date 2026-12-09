@@ -1,22 +1,29 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import { scrapeArticle } from './scraper.js';
+import { scrapeArticle, cleanTitleBranding } from './scraper.js';
 import { extractClaims, detectLanguage } from './claimExtractor.js';
-import { retrieveMultiSourceEvidence } from './evidenceRetriever.js';
+import {
+  retrieveMultiSourceEvidence,
+  queryFactCheckers,
+  checkPrimarySource,
+  discoverOfficialPrimarySources
+} from './evidenceRetriever.js';
 import {
   computeClaimVerdict,
   analyzeSensationalism,
   evaluateDomainTransparency,
+  detectArticleNature,
+  extractFactCheckDetails,
   compileProofDeskReport
 } from './verdictEngine.js';
 import { db } from './storage.js';
 import { calculateEvaluationMetrics } from './evaluationData.js';
-import { SOURCE_REGISTRY } from './sourceRegistry.js';
+import { SOURCE_REGISTRY, identifyPublisher } from './sourceRegistry.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS for frontend and Chrome extension
 app.use(cors({
   origin: true,
   credentials: true
@@ -29,15 +36,11 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
     system: 'VeriScope Proof Desk Backend',
-    version: '2.5.0',
+    version: '3.0.0',
     timestamp: new Date().toISOString()
   });
 });
 
-/**
- * GET /api/registry
- * Returns registry of preferred Indian news, newspaper, and official portals
- */
 app.get('/api/registry', (req, res) => {
   res.json({
     totalSources: SOURCE_REGISTRY.length,
@@ -47,93 +50,186 @@ app.get('/api/registry', (req, res) => {
 
 /**
  * POST /api/scan
- * Main entrypoint for 1-click Chrome Extension scanning and Dashboard Check
+ * Shared endpoint for paste-link web app and Chrome extension (cached by URL)
  */
 app.post('/api/scan', async (req, res) => {
   const startTime = Date.now();
   try {
-    const { url, title, bodyText, author, publishedDate, language } = req.body;
+    const {
+      url,
+      title,
+      bodyText,
+      author,
+      publishedDate,
+      language,
+      forceRefresh,
+      isOpinionPiece: clientOpinionFlag
+    } = req.body;
+
+    // 0. Check URL Cache first (unless forceRefresh is requested)
+    if (url && !forceRefresh) {
+      const cached = db.getCachedScanByUrl(url);
+      if (cached) {
+        return res.json({
+          success: true,
+          cached: true,
+          report: cached
+        });
+      }
+    }
 
     let articleMeta;
+    let extractionWarning = null;
 
     if (url) {
       try {
         articleMeta = await scrapeArticle(url);
-        // If client provided overrides (e.g. extension DOM extraction)
-        if (title) articleMeta.title = title;
+        if (title) {
+          const cleanedClientTitle = cleanTitleBranding(title, articleMeta.publisherName || '');
+          if (cleanedClientTitle) articleMeta.title = cleanedClientTitle;
+        }
         if (bodyText && bodyText.length > (articleMeta.bodyText || '').length) {
           articleMeta.bodyText = bodyText;
         }
-        if (author && author !== 'Staff Reporter / Undisclosed') {
+        if (author && !/^(staff|staff reporter|staff reporter \/ undisclosed|undisclosed)$/i.test(author)) {
           articleMeta.author = author;
         }
-        if (publishedDate) articleMeta.publishedDate = publishedDate;
+        if (publishedDate) {
+          articleMeta.publishedDate = publishedDate;
+          articleMeta.publishedDateMissing = false;
+        }
       } catch (scrapeErr) {
-        // If scraping failed but client passed DOM text from the extension
-        if (bodyText && bodyText.length > 50) {
+        if (bodyText && bodyText.trim().length > 50) {
           const parsedUrl = new URL(url);
           articleMeta = {
             url,
-            domain: parsedUrl.hostname.replace(/^www\./, ''),
+            domain: parsedUrl.hostname.replace(/^www\./, '').toLowerCase(),
             isHttps: parsedUrl.protocol === 'https:',
             title: title || 'Scanned Web Article',
-            author: author || 'Staff Reporter',
-            publishedDate: publishedDate || new Date().toISOString(),
-            bodyText: bodyText
+            author: author && !/staff reporter/i.test(author) ? author : null,
+            publishedDate: publishedDate || null,
+            publishedDateMissing: !publishedDate,
+            bodyText,
+            outboundLinks: []
           };
+          extractionWarning = `Direct webpage fetch was blocked (${scrapeErr.message}), so browser-extracted text was used instead.`;
         } else {
-          return res.status(400).json({ error: scrapeErr.message });
+          return res.status(422).json({ error: scrapeErr.message });
         }
       }
-    } else if (bodyText) {
-      // Direct raw text / claim verification
-      const detectedLang = language || detectLanguage(bodyText);
+    } else if (bodyText && bodyText.trim().length >= 10 && bodyText.trim().split(/\s+/).length >= 3) {
+      const trimmedDirect = bodyText.trim();
+      const detectedLang = language || detectLanguage(trimmedDirect);
       articleMeta = {
         url: null,
         domain: 'direct-input',
         isHttps: true,
-        title: title || (bodyText.slice(0, 70) + '...'),
-        author: author || 'Direct Analyst Input',
-        publishedDate: new Date().toISOString(),
-        bodyText: bodyText,
-        language: detectedLang
+        title: title || (trimmedDirect.length > 72 ? `${trimmedDirect.slice(0, 72)}...` : trimmedDirect),
+        author: author || null,
+        publishedDate: null,
+        publishedDateMissing: true,
+        bodyText: trimmedDirect,
+        language: detectedLang,
+        outboundLinks: []
       };
     } else {
-      return res.status(400).json({ error: 'Please provide either a valid webpage URL or article text to scan.' });
+      return res.status(400).json({ error: 'Please paste a valid article URL or at least a full sentence or short claim (3+ words) to check.' });
     }
 
-    // 1. Extract Checkable Claims (English & Gujarati)
-    const detectedLang = language || detectLanguage(`${articleMeta.title} ${articleMeta.bodyText}`);
-    const claims = extractClaims(articleMeta.bodyText, articleMeta.title, detectedLang);
+    if (articleMeta.paywallDetected && (!articleMeta.bodyText || articleMeta.bodyText.length < 180)) {
+      return res.status(422).json({
+        error: 'This article appears to be behind a paywall or subscriber login, so only a tiny preview was visible. Paste the article text directly to check it.'
+      });
+    }
 
-    // 2. Retrieve Multi-Source Evidence for each claim across news & encyclopedia
+    const minTextLen = articleMeta.url ? 40 : 10;
+    if (articleMeta.emptyTextDetected || !articleMeta.bodyText || articleMeta.bodyText.trim().length < minTextLen) {
+      return res.status(422).json({
+        error: articleMeta.url
+          ? 'No readable article text could be extracted from that webpage (it may rely on heavy client-side rendering or login). Try pasting the article text directly.'
+          : 'Submitted text is too short to analyze reliably. Please paste at least a full paragraph or complete sentence.'
+      });
+    }
+
+    if (articleMeta.paywallDetected) {
+      extractionWarning = 'Partial paywall detected — only publicly visible paragraphs were analyzed.';
+    }
+
+    // Detect Language & Article Nature (Opinion / Satire / Non-English)
+    const detectedLanguage = language || detectLanguage(`${articleMeta.title} ${articleMeta.bodyText}`);
+    if (detectedLanguage === 'other') {
+      extractionWarning =
+        'Non-English / unsupported script detected. Full verification currently supports English and Gujarati — results may be limited.';
+    }
+
+    const articleNature = detectArticleNature({
+      ...articleMeta,
+      isOpinionPiece: clientOpinionFlag || undefined
+    });
+    const publisherInfo = identifyPublisher(articleMeta.url || '', articleMeta.publisherName || '');
+    const factCheckDetails = articleNature.isFactCheckArticle
+      ? extractFactCheckDetails(articleMeta, publisherInfo)
+      : null;
+
+    // 1. Extract & Rank 3–5 Central Typed Claims (Fact-Check articles extract findings, never the viral rumor)
+    const claims = extractClaims(articleMeta.bodyText, articleMeta.title, detectedLanguage, {
+      ...articleNature,
+      isFactCheckArticle: articleNature.isFactCheckArticle
+    });
+
+    // 2. Run Multi-Source Evidence Retrieval + Fact-Checkers in Parallel
     let queriesAttempted = 0;
     const providersQueried = new Set();
     let uniqueArticlesRetrieved = 0;
 
-    const claimsWithVerdicts = await Promise.all(
-      claims.map(async (claim) => {
-        const evidenceData = await retrieveMultiSourceEvidence(claim);
-        queriesAttempted += evidenceData.attemptedQueries?.length || 0;
-        (evidenceData.providersUsed || []).forEach(p => providersQueried.add(p));
-        uniqueArticlesRetrieved += evidenceData.coverage?.totalSourcesFound || 0;
+    const [claimsEvidenceList, factChecks] = await Promise.all([
+      Promise.all(
+        claims.map(async (claim) => {
+          const evidenceData = await retrieveMultiSourceEvidence(claim, articleMeta);
+          queriesAttempted += evidenceData.attemptedQueries?.length || 0;
+          (evidenceData.providersUsed || []).forEach(p => providersQueried.add(p));
+          uniqueArticlesRetrieved += evidenceData.coverage?.totalSourcesFound || 0;
+          return { claim, evidenceData };
+        })
+      ),
+      queryFactCheckers(
+        factCheckDetails?.originalClaim || claims[0]?.text || articleMeta.title,
+        articleMeta.title,
+        {
+          submittedUrl: articleMeta.url || '',
+          submittedDomain: articleMeta.domain || '',
+          submittedPublisher: publisherInfo?.name || '',
+          originalClaim: factCheckDetails?.originalClaim || '',
+          bodyText: articleMeta.bodyText || '',
+          isFactCheckArticle: articleNature.isFactCheckArticle
+        }
+      )
+    ]);
 
-        const verdict = computeClaimVerdict(claim, evidenceData);
-        return {
-          ...claim,
-          evidenceData,
-          verdict
-        };
-      })
-    );
+    (factChecks.checkedSources || []).forEach(p => providersQueried.add(p));
 
-    // 3. Sensationalism & Clickbait Phrase Analyzer
+    // 3. Primary Source Check across article outbound links, retrieved records & independent official discovery
+    let primarySourceCheck = checkPrimarySource(articleMeta, claimsEvidenceList);
+    if (primarySourceCheck.status !== 'FOUND' && !articleNature.satireDetected) {
+      const discoveredOfficial = await discoverOfficialPrimarySources(articleMeta, claimsEvidenceList);
+      primarySourceCheck = checkPrimarySource(articleMeta, claimsEvidenceList, discoveredOfficial);
+    }
+
+    // 4. Compute Claim Verdicts (Attribution vs Substance split, no true/false scoring for Predictions/Opinions)
+    const claimsWithVerdicts = claimsEvidenceList.map(({ claim, evidenceData }) => {
+      const verdict = computeClaimVerdict(claim, evidenceData, primarySourceCheck, factChecks);
+      return {
+        ...claim,
+        evidenceData,
+        verdict
+      };
+    });
+
+    // 5. Sensationalism & Publisher Transparency (with visible deductions)
     const sensationalism = analyzeSensationalism(articleMeta.title, articleMeta.bodyText);
-
-    // 4. Domain Transparency Scorecard
     const domainTransparency = evaluateDomainTransparency(articleMeta);
 
-    // 5. Compile Final Proof Desk Report with real telemetry
+    // 6. Compile Final Report
     const durationMs = Date.now() - startTime;
     const searchMeta = {
       queriesAttempted,
@@ -142,25 +238,36 @@ app.post('/api/scan', async (req, res) => {
       durationMs
     };
 
-    const report = compileProofDeskReport(articleMeta, claimsWithVerdicts, sensationalism, domainTransparency, searchMeta);
+    const report = compileProofDeskReport(
+      articleMeta,
+      claimsWithVerdicts,
+      sensationalism,
+      domainTransparency,
+      searchMeta,
+      {
+        factChecks,
+        primarySourceCheck,
+        articleNature,
+        publisherInfo,
+        factCheckDetails,
+        detectedLanguage,
+        extractionWarning
+      }
+    );
 
-    // 6. Persist to Database
-    db.saveScan(report);
+    const savedReport = db.saveScan(report);
 
     return res.json({
       success: true,
-      report
+      cached: false,
+      report: savedReport
     });
   } catch (err) {
     console.error('Scan pipeline error:', err);
-    return res.status(500).json({ error: 'Verification pipeline failed: ' + err.message });
+    return res.status(500).json({ error: 'Verification pipeline encountered an unexpected error: ' + err.message });
   }
 });
 
-/**
- * GET /api/scans
- * Retrieve scan history
- */
 app.get('/api/scans', (req, res) => {
   const scans = db.getScans();
   res.json({
@@ -169,10 +276,6 @@ app.get('/api/scans', (req, res) => {
   });
 });
 
-/**
- * GET /api/scans/:id
- * Retrieve specific proof report
- */
 app.get('/api/scans/:id', (req, res) => {
   const scan = db.getScanById(req.params.id);
   if (!scan) {
@@ -181,10 +284,6 @@ app.get('/api/scans/:id', (req, res) => {
   res.json({ report: scan });
 });
 
-/**
- * POST /api/scans/:id/bookmark
- * Toggle saved status
- */
 app.post('/api/scans/:id/bookmark', (req, res) => {
   const updated = db.toggleBookmark(req.params.id);
   if (!updated) {
@@ -194,9 +293,24 @@ app.post('/api/scans/:id/bookmark', (req, res) => {
 });
 
 /**
- * POST /api/scans/:id/diff
- * Feature E: Article change detection comparing current live webpage with saved version
+ * POST /api/feedback
+ * Stores user "Report a wrong result" feedback
  */
+app.post('/api/feedback', (req, res) => {
+  const { reportId, url, headline, issueType, comment } = req.body || {};
+  if (!reportId || (!issueType && !comment)) {
+    return res.status(400).json({ error: 'Please select an issue type or describe what looks wrong.' });
+  }
+  const saved = db.saveFeedback({
+    reportId,
+    url: url || null,
+    headline: headline || null,
+    issueType: issueType || 'Incorrect Verdict',
+    comment: String(comment || '').slice(0, 1000)
+  });
+  return res.json({ success: true, feedback: saved });
+});
+
 app.post('/api/scans/:id/diff', async (req, res) => {
   try {
     const saved = db.getScanById(req.params.id);
@@ -205,11 +319,9 @@ app.post('/api/scans/:id/diff', async (req, res) => {
     }
 
     const currentLive = await scrapeArticle(saved.url);
-
     const headlineChanged = saved.headline.trim() !== currentLive.title.trim();
     const lengthDifference = currentLive.bodyText.length - (saved.bodyText || '').length;
 
-    // Detect altered or removed sentences
     const savedLines = (saved.bodyText || '').split('\n').filter(Boolean);
     const liveLines = (currentLive.bodyText || '').split('\n').filter(Boolean);
 
@@ -237,13 +349,8 @@ app.post('/api/scans/:id/diff', async (req, res) => {
   }
 });
 
-/**
- * GET /api/analytics
- * High-level Proof Desk statistics
- */
 app.get('/api/analytics', (req, res) => {
   const scans = db.getScans();
-  
   res.json({
     totalProofs: 3412 + scans.length,
     avgTimeToVerdict: '2.1s',
@@ -266,16 +373,26 @@ app.get('/api/analytics', (req, res) => {
   });
 });
 
-/**
- * GET /api/evaluation
- * Returns evaluation dataset and confusion matrix metrics
- */
-app.get('/api/evaluation', (req, res) => {
-  const metrics = calculateEvaluationMetrics();
-  res.json(metrics);
+app.get('/api/evaluation', async (req, res) => {
+  try {
+    const metrics = await calculateEvaluationMetrics();
+    res.json(metrics);
+  } catch (err) {
+    console.error('Benchmark evaluation error:', err);
+    res.status(500).json({ error: 'Benchmark evaluation failed: ' + err.message });
+  }
 });
 
-// Start Express Server
+app.post('/api/evaluation/run', async (req, res) => {
+  try {
+    const metrics = await calculateEvaluationMetrics();
+    res.json(metrics);
+  } catch (err) {
+    console.error('Benchmark evaluation run error:', err);
+    res.status(500).json({ error: 'Benchmark evaluation run failed: ' + err.message });
+  }
+});
+
 app.listen(PORT, () => {
-  console.log(`[VeriScope Backend v2.5] Proof Desk API running on http://localhost:${PORT}`);
+  console.log(`[VeriScope Backend v3.0] Proof Desk API running on http://localhost:${PORT}`);
 });

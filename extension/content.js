@@ -57,7 +57,7 @@ function extractPageData() {
     isHttps,
     title,
     author: author || 'Staff Reporter / Undisclosed',
-    publishedDate: publishedDate || new Date().toISOString(),
+    publishedDate: publishedDate || null,
     bodyText,
     selectedText: selectedText.length > 10 ? selectedText : null
   };
@@ -132,10 +132,22 @@ function highlightKeyElements(report) {
       margin-bottom: 8px;
       letter-spacing: 0.04em;
     `;
-    const scoreColor = report.credibilityScore >= 70 ? '#047857' : report.credibilityScore >= 40 ? '#b45309' : '#b91c1c';
+    const isSatire = Boolean(
+      report.satireDetected || report.articleType === 'SATIRE'
+    );
+    const scoreColor = isSatire
+      ? '#57534e'
+      : report.credibilityScore >= 70
+        ? '#047857'
+        : report.credibilityScore >= 40
+          ? '#b45309'
+          : '#b91c1c';
+    const scoreLabel = isSatire
+      ? 'SATIRE / PARODY (NOT SCORED)'
+      : `${report.articleType === 'FACT_CHECK' ? 'INVESTIGATION' : 'CREDIBILITY'}: ${report.credibilityScore}/100`;
     headingBadge.innerHTML = `
       <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${scoreColor};"></span>
-      VERISCOPE AUDITED HEADLINE · CREDIBILITY: ${report.credibilityScore}/100 · ${report.assessment}
+      VERISCOPE AUDITED HEADLINE · ${scoreLabel} · ${report.assessment}
     `;
     h1.parentNode.insertBefore(headingBadge, h1);
     highlightedCount++;
@@ -152,18 +164,35 @@ function highlightKeyElements(report) {
       const pText = p.innerText || '';
       if (pText.toLowerCase().includes(cleanSearch) && !p.querySelector('.veriscope-highlight-mark')) {
         const status = claim.verdict?.status || 'UNVERIFIED';
+        const supInd = claim.verdict?.coverageSummary?.supportingIndependentSourcesCount ?? claim.verdict?.coverageSummary?.supportingCount ?? 0;
         let bg = 'rgba(234, 179, 8, 0.22)';
         let border = '#d97706';
-        let statusBadgeText = 'QUESTIONABLE / UNVERIFIED';
+        let statusBadgeText = claim.verdict?.label || 'UNVERIFIED';
 
-        if (status === 'SUPPORTED' || status === 'PARTIALLY SUPPORTED') {
+        if (status === 'SUPPORTED') {
           bg = 'rgba(16, 185, 129, 0.18)';
           border = '#10b981';
-          statusBadgeText = `VERIFIED: ${claim.verdict?.coverageSummary?.supportingCount || 2} SOURCES AGREE`;
-        } else if (status === 'CONTRADICTED') {
+          statusBadgeText = `VERIFIED: ${supInd} INDEPENDENT PUBLISHER${supInd === 1 ? '' : 'S'} AGREE`;
+        } else if (status === 'PARTIALLY SUPPORTED') {
+          bg = 'rgba(234, 179, 8, 0.22)';
+          border = '#d97706';
+          statusBadgeText = `PARTIALLY VERIFIED: ${claim.verdict?.label || 'Needs wider proof'}`;
+        } else if (status === 'CONTRADICTED' || status === 'MIXED EVIDENCE') {
           bg = 'rgba(239, 68, 68, 0.22)';
           border = '#ef4444';
-          statusBadgeText = 'DEBUNKED / CONTRADICTED';
+          statusBadgeText = status === 'CONTRADICTED' ? 'DEBUNKED / CONTRADICTED' : 'CONFLICTING REPORTS';
+        } else if (status === 'SATIRE') {
+          bg = 'rgba(120, 113, 108, 0.16)';
+          border = '#78716c';
+          statusBadgeText = 'FICTIONAL / SATIRE (NOT SCORED)';
+        } else if (status === 'PREDICTION' || status === 'OPINION') {
+          bg = 'rgba(120, 113, 108, 0.16)';
+          border = '#78716c';
+          statusBadgeText = `${status} (NOT SCORED TRUE/FALSE)`;
+        } else if (status === 'WIDELY REPORTED UNVERIFIED' && claim.verdict?.attribution?.status === 'CONFIRMED') {
+          bg = 'rgba(234, 179, 8, 0.22)';
+          border = '#d97706';
+          statusBadgeText = 'QUOTE ATTRIBUTION CONFIRMED (CLAIM UNVERIFIED)';
         }
 
         const mark = document.createElement('mark');

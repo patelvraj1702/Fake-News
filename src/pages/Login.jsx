@@ -42,7 +42,7 @@ export default function Login() {
         <div className="auth-header">
           <Link to="/" className="auth-logo">
             <div className="auth-logo-icon"><Shield size={20} /></div>
-            <span>VerifyAI</span>
+            <span>VeriScope</span>
           </Link>
           <h2 className="auth-title">Welcome back</h2>
           <p className="auth-sub">Sign in to continue verifying news</p>

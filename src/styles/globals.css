@@ -236,7 +236,7 @@ a:hover {
   border: 1px solid transparent;
 }
 
-.badge-real, .badge-verified, .badge-supported {
+.badge-real, .badge-verified, .badge-supported, .badge-fact_check {
   background: var(--color-real-bg);
   color: var(--color-real);
   border-color: var(--color-real-border);
@@ -248,13 +248,13 @@ a:hover {
   border-color: var(--color-fake-border);
 }
 
-.badge-misleading, .badge-mixed {
+.badge-misleading, .badge-mixed, .badge-partially-supported, .badge-widely-reported-unverified, .badge-mixed-evidence {
   background: var(--color-misleading-bg);
   color: var(--color-misleading);
   border-color: var(--color-misleading-border);
 }
 
-.badge-unverified {
+.badge-unverified, .badge-satire, .badge-prediction, .badge-opinion {
   background: var(--color-unverified-bg);
   color: var(--color-unverified);
   border-color: var(--color-unverified-border);

@@ -97,7 +97,13 @@ export default function History() {
                   <tr key={item.id}>
                     <td>
                       <span className={`badge badge-${(item.assessment || 'unverified').toLowerCase()}`}>
-                        {item.assessment === 'SUPPORTED' ? 'VERIFIED' : item.assessment}
+                        {item.assessment === 'SUPPORTED'
+                          ? 'VERIFIED'
+                          : item.assessment === 'SATIRE'
+                            ? 'SATIRE (N/A)'
+                            : item.assessment === 'FACT_CHECK'
+                              ? 'FACT-CHECK'
+                              : item.assessment}
                       </span>
                     </td>
                     <td>
@@ -105,7 +111,11 @@ export default function History() {
                         {item.headline}
                       </Link>
                       <div className="history-sub-meta">
-                        {item.counts?.verified || 0} supported claims · {item.counts?.total || 1} total
+                        {item.articleType === 'SATIRE' || item.satireDetected
+                          ? `${item.counts?.total ?? 0} fictional statement(s) (not scored)`
+                          : item.articleType === 'FACT_CHECK'
+                            ? `${item.counts?.total ?? 0} verification step(s)`
+                            : `${item.counts?.verified || 0} supported claims · ${item.counts?.total ?? 0} total`}
                       </div>
                     </td>
                     <td>
@@ -120,7 +130,11 @@ export default function History() {
                     </td>
                     <td>
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', fontWeight: 600, color: '#191816' }}>
-                        {item.scores?.credibility || item.credibilityScore || 80}/100
+                        {item.articleType === 'SATIRE' || item.satireDetected || item.credibilityScore === null
+                          ? 'N/A (Satire)'
+                          : item.isFactualScoreApplicable === false || item.credibilityScore === undefined
+                            ? 'N/A'
+                            : `${item.scores?.credibility ?? item.credibilityScore}/100`}
                       </span>
                     </td>
                     <td>

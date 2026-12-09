@@ -65,6 +65,14 @@ export const proofDeskService = {
     return data.diff;
   },
 
+  // POST /api/feedback — Submit "Report a wrong result" feedback
+  submitFeedback: async (payload) => {
+    return await request('/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
   // GET /api/analytics — High-level Proof Desk metrics
   getAnalytics: async () => {
     try {
@@ -88,9 +96,14 @@ export const proofDeskService = {
     }
   },
 
-  // GET /api/evaluation — Benchmark dataset & confusion matrix
+  // GET /api/evaluation — Live deterministic benchmark dataset & confusion matrix
   getEvaluation: async () => {
     return await request('/evaluation');
+  },
+
+  // POST /api/evaluation/run — Re-run deterministic snapshot benchmark evaluation
+  runEvaluation: async () => {
+    return await request('/evaluation/run', { method: 'POST' });
   }
 };
 

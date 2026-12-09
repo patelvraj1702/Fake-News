@@ -26,7 +26,7 @@ export default function Assistant() {
   const [messages, setMessages] = useState([
     {
       id: 1, role: 'ai',
-      text: "Hello! I'm **VerifyAI**, your AI assistant for news verification. I can help you understand analysis results, explain credibility scores, or answer questions about how fake news detection works.\n\n_Stage 1 Demo: I use predefined responses._"
+      text: "Hello! I'm **VeriScope**, your verification guide. I can help you understand Proof Desk analysis results, explain credibility scores, or answer questions about how multi-source fact verification works."
     }
   ]);
   const [input, setInput] = useState('');
@@ -65,7 +65,7 @@ export default function Assistant() {
             <Bot size={20} />
           </div>
           <div>
-            <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>VerifyAI Assistant</h2>
+            <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>VeriScope Assistant</h2>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Ask me about news analysis, fake news detection, or how the system works</p>
           </div>
           <div style={{ marginLeft: 'auto' }}>

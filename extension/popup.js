@@ -172,10 +172,24 @@ async function initiateScan() {
 
 // 3. Render Results View
 function displayResults(report) {
-  const verifiedCount = (report.counts?.supported || 0) + (report.counts?.partiallySupported || 0);
-  resVerifiedBadge.textContent = `VERIFIED: ${verifiedCount}`;
-  resTotalBadge.textContent = `TOTAL: ${report.counts?.total || 1}`;
-  resScore.textContent = report.credibilityScore;
+  const verifiedCount = report.counts?.supported || 0;
+  const totalCount = report.counts?.total ?? report.claims?.length ?? 0;
+  const isSatire = Boolean(
+    report.satireDetected || report.articleType === 'SATIRE'
+  );
+  const isFactCheck = Boolean(report.isFactCheckArticle || report.articleType === 'FACT_CHECK');
+  if (isSatire) {
+    resVerifiedBadge.textContent = 'SATIRE (N/A)';
+    resTotalBadge.textContent = `STATEMENTS: ${totalCount}`;
+  } else if (isFactCheck) {
+    resVerifiedBadge.textContent = `STEPS: ${totalCount}`;
+    resTotalBadge.textContent = `FACT-CHECKS: ${report.factChecks?.foundCount ?? 0}`;
+  } else {
+    resVerifiedBadge.textContent = `VERIFIED: ${verifiedCount}`;
+    resTotalBadge.textContent = `TOTAL: ${totalCount}`;
+  }
+  resScore.textContent =
+    report.credibilityScore === null || report.credibilityScore === undefined ? 'N/A' : report.credibilityScore;
 
   // Real Telemetry
   if (report.searchTelemetry) {
@@ -192,11 +206,33 @@ function displayResults(report) {
 
     const status = c.verdict?.status || 'UNVERIFIED';
     const cleanStatusClass = status.replace(/\s+/g, '_');
-    const label = c.verdict?.label || 'Unverified';
-    const conf = c.verdict?.confidence !== null ? `${c.verdict?.confidence}% confidence` : 'Insufficient data';
-    const sourcesCount = c.verdict?.coverageSummary?.totalSourcesFound || 0;
-    const supCount = c.verdict?.coverageSummary?.supportingCount || 0;
-    const conCount = c.verdict?.coverageSummary?.contradictingCount || 0;
+    const isUnverifiedQuote =
+      c.claimType === 'Quote' &&
+      c.verdict?.attribution?.status === 'CONFIRMED' &&
+      c.verdict?.substance?.status !== 'SUPPORTED';
+    const label =
+      status === 'SATIRE'
+        ? 'Fictional (Satire N/A)'
+        : isUnverifiedQuote
+          ? 'Attribution Confirmed (Claim Unverified)'
+          : (c.verdict?.label || 'Needs proof');
+    const conf =
+      status === 'SATIRE'
+        ? 'Satire (Not scored)'
+        : isUnverifiedQuote
+          ? `${c.verdict?.confidence ?? c.verdict?.attribution?.confidence ?? ''}% attr. conf.`
+          : c.verdict?.confidence !== null && c.verdict?.confidence !== undefined
+            ? `${c.verdict.confidence}% confidence`
+            : c.claimType === 'Prediction' || c.claimType === 'Opinion'
+              ? `${c.claimType} (Not scored)`
+              : 'Needs proof';
+    const cov = c.verdict?.coverageSummary || {};
+    const sourcesCount = cov.totalSourcesFound || 0;
+    const supIndCount = cov.supportingIndependentSourcesCount ?? cov.supportingCount ?? 0;
+    const conCount = cov.contradictingCount || 0;
+    const temporalNote = c.verdict?.temporalComponents?.isCompoundTemporalClaim
+      ? ` · <span>Hist: ${c.verdict.temporalComponents.historical?.status} | Current: ${c.verdict.temporalComponents.currentStatus?.status}</span>`
+      : '';
 
     item.innerHTML = `
       <div class="claim-item-top">
@@ -205,9 +241,9 @@ function displayResults(report) {
       </div>
       <div class="claim-item-text">"${c.text}"</div>
       <div class="claim-sources-micro">
-        <span>📰 ${sourcesCount} sources checked</span> · 
-        <span>✓ ${supCount} agree</span> · 
-        <span>✕ ${conCount} dispute</span>
+        <span>📰 ${sourcesCount} sources</span> · 
+        <span>✓ ${supIndCount} ${isUnverifiedQuote ? 'report quote' : 'indep. support'}</span> · 
+        <span>✕ ${conCount} dispute</span>${temporalNote}
       </div>
     `;
     claimsList.appendChild(item);

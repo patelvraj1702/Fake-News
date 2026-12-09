@@ -75,7 +75,11 @@ export default function SavedNews() {
 
                 <div style={{ fontSize: '0.78rem', color: '#78716c', display: 'flex', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '0.5rem', borderTop: '1px solid #eae7df' }}>
                   <span>{item.domain || 'Direct Text'}</span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>Credibility: <strong>{item.credibilityScore || 85}/100</strong></span>
+                  <span style={{ fontFamily: 'var(--font-mono)' }}>
+                    {item.articleType === 'SATIRE' || item.satireDetected || item.credibilityScore === null
+                      ? <>Score: <strong>N/A (Satire)</strong></>
+                      : <>{item.articleType === 'FACT_CHECK' ? 'Investigation' : 'Credibility'}: <strong>{item.credibilityScore ?? 0}/100</strong></>}
+                  </span>
                 </div>
               </div>
             ))}

@@ -1,0 +1,29 @@
+[
+  {
+    "id": "fb_mxdb86ol_hral",
+    "reportId": "test_verification",
+    "url": "https://www.indiatoday.in/technology/news/story/openai-board-member-warns-ai-could-take-over-in-6-months-and-kill-humans-by-accident-3037941-2026-11-13",
+    "headline": null,
+    "issueType": "Wrong Verdict / Score",
+    "comment": "Automated acceptance test feedback",
+    "createdAt": "2026-12-07T13:32:25.173Z"
+  },
+  {
+    "id": "fb_mxdb6qjl_glrz",
+    "reportId": "test_verification",
+    "url": "https://www.indiatoday.in/technology/news/story/openai-board-member-warns-ai-could-take-over-in-6-months-and-kill-humans-by-accident-3037941-2026-11-13",
+    "headline": null,
+    "issueType": "Wrong Verdict / Score",
+    "comment": "Automated acceptance test feedback",
+    "createdAt": "2026-12-07T13:31:17.601Z"
+  },
+  {
+    "id": "fb_mxdb4m50_0dp4",
+    "reportId": "test_verification",
+    "url": "https://www.indiatoday.in/technology/news/story/openai-board-member-warns-ai-could-take-over-in-6-months-and-kill-humans-by-accident-3037941-2026-11-13",
+    "headline": null,
+    "issueType": "Wrong Verdict / Score",
+    "comment": "Automated acceptance test feedback",
+    "createdAt": "2026-12-07T13:29:38.580Z"
+  }
+]
