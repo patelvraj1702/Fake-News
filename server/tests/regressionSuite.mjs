@@ -403,6 +403,51 @@ await runCase('False Claim & Hoax Guards', 'Blocks bag-of-words false positives 
   }
   const cenaEv = evaluateEvidenceStance(hybridFake, 'Following WWE retirement, John Cena beats Cristiano Ronaldo', 'Following WWE retirement, John Cena beats Cristiano Ronaldo');
   assert.notEqual(cenaEv.stance, 'SUPPORT', 'Unrelated WWE subject must never SUPPORT Virat Kohli claim');
+
+  const shortMuskDeath = { text: 'elon musk is dead', claimType: 'Fact' };
+  const muskDistractors = [
+    'Quote of the day by Elon Musk: "I don\'t ever give up. I mean, I\'d have to be dead or…"',
+    'Elon Musk says SpaceX has a plan to eliminate cell phone dead zones',
+    'Elon Musk’s Tesla-SpaceX merger is dead. A resurrection isn’t off the table.',
+    'How Elon Musk’s Actions Directly Led to the Preventable Deaths of Black Children',
+    'The Cybertruck, Elon Musk’s Apocalypse-Ready Vehicle: Dead at 3',
+    'Our Art Correspondent Weighs In on Elon Musk’s Cybertruck: Dumb, Ugly, and Mercifully Dead',
+    'Elon Musk Said Nobody Died. The Graveyards in South Sudan Tell a Different Story.',
+    'Elon Musk’s SpaceX and Tesla merger talks dead in the water'
+  ];
+  for (const title of muskDistractors) {
+    const ev = evaluateEvidenceStance(shortMuskDeath, title, title, { articlePublishedDate: new Date().toISOString() });
+    assert.notEqual(ev.stance, 'SUPPORT', `Metaphorical/quoted distractor "${title}" must never SUPPORT death claim, got ${ev.stance}`);
+  }
+  const genuineObituary = evaluateEvidenceStance(shortMuskDeath, 'Elon Musk dies aged 55 after brief illness, family confirms.', 'Elon Musk dies aged 55', { articlePublishedDate: new Date().toISOString() });
+  assert.equal(genuineObituary.stance, 'SUPPORT', 'Genuine obituary attribution must still SUPPORT');
+
+  // Direct person-death & political/legal attribution + negation + conjunctive entity guards
+  assert.notEqual(
+    evaluateEvidenceStance({ text: 'Taylor Swift is dead', claimType: 'Fact' }, '', 'Country singer known for guiding Taylor Swift, ‘country-versial’ lyrics, dead at 84').stance,
+    'SUPPORT'
+  );
+  assert.notEqual(
+    evaluateEvidenceStance({ text: 'Taylor Swift is dead', claimType: 'Fact' }, '', 'Taylor Swift Honors Dolly Parton\'s "Dazzling" Legacy After Death').stance,
+    'SUPPORT'
+  );
+  assert.notEqual(
+    evaluateEvidenceStance({ text: 'Narendra Modi resigned as Prime Minister yesterday', claimType: 'Fact' }, '', 'Union Minister Ravneet Singh Bittu Resigns From Modi Cabinet').stance,
+    'SUPPORT'
+  );
+  assert.notEqual(
+    evaluateEvidenceStance({ text: 'Donald Trump arrested and jailed in New York yesterday', claimType: 'Fact' }, '', 'Tennessee man jailed 37 days for Trump meme wins settlement').stance,
+    'SUPPORT'
+  );
+  assert.equal(
+    evaluateEvidenceStance({ text: 'Drinking lemon water cures stage 4 cancer', claimType: 'Fact' }, '', 'Drinking hot lemon water doesn\'t kill cancer cells').stance,
+    'CONTRADICT'
+  );
+  assert.equal(
+    evaluateEvidenceStance({ text: 'The earth is flat and NASA admitted it', claimType: 'Fact' }, '', 'No, NASA didn\'t admit the earth is flat').stance,
+    'CONTRADICT'
+  );
+
   return 'All false-positive & death-hoax distractors blocked; short claims supported';
 });
 

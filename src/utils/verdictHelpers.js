@@ -188,7 +188,7 @@ export function getOverallAssessment(report, verifiedCount, totalCount) {
     };
   }
 
-  if (score >= 70 && verifiedCount >= 1 && mixed === 0) {
+  if ((score >= 70 || (report.domain === 'direct-input' && score >= 65 && totalCount === verifiedCount)) && verifiedCount >= 1 && mixed === 0) {
     return {
       tone: 'good',
       badge: 'Likely Trustworthy',

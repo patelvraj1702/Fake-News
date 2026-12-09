@@ -640,8 +640,10 @@ export function computeClaimVerdict(claim, evidenceData, primarySourceCheck = { 
         const pubMs = Date.parse(s.publishedAt || '');
         if (!Number.isNaN(pubMs) && (referenceNowMs - pubMs) > 35 * 86400000) return false;
         const txt = `${s.articleTitle || ''} ${s.snippet || ''}`;
-        const hasDeathReport = /\b(?:died|dies|passed\s+away|obituary|kills|killed|murdered|assassinated)\b/i.test(txt) && !/\b(?:condoles?|mourns?|condolences|mother['’]?s\s+death|father['’]?s\s+death|deaths?\s+of\s+\d+|\d+\s+dead)\b/i.test(txt);
-        const hasLivingActivity = /\b(?:promises|unveils|unveiling|says|obsessed|announces|announced|launches|speaks|warns|urges|tells|meets|met|visits|visited|seeks|plans|leads|calls|responds|reveals|touts|addresses|addressed|chairs|hosts|attends|welcomes|praises|signals|signs|signed|inspects|inaugurates|condoles|offers|mourns)\b/i.test(txt);
+        const cleanedLivingTxt = txt
+          .replace(/\b(?:nobody\s+died|no\s+one\s+died|did\s+not\s+die|didn['’]?t\s+die|not\s+dead|quote\s+of\s+the\s+day|i['’]?d\s+have\s+to\s+be\s+dead|dead\s+zones?|merger\s+(?:talks?\s+)?(?:is|are)?\s*dead|cybertruck[^.;]{0,30}dead|mercifully\s+dead|deaths?\s+of\s+[^.;]{0,30})\b/gi, ' ');
+        const hasDeathReport = /\b(?:died|dies|passed\s+away|obituary|kills|killed|murdered|assassinated|is\s+dead|found\s+dead)\b/i.test(cleanedLivingTxt) && !/\b(?:condoles?|mourns?|condolences|mother['’]?s\s+death|father['’]?s\s+death|deaths?\s+of\s+\d+|\d+\s+dead)\b/i.test(cleanedLivingTxt);
+        const hasLivingActivity = /\b(?:promises|unveils|unveiling|says|said|spent|crashing|obsessed|announces|announced|launches|speaks|warns|urges|tells|meets|met|visits|visited|seeks|plans|leads|calls|responds|reveals|touts|addresses|addressed|chairs|hosts|attends|welcomes|praises|signals|signs|signed|inspects|inaugurates|condoles|offers|mourns)\b/i.test(txt);
         return !hasDeathReport && hasLivingActivity;
       })
     : [];
@@ -1307,7 +1309,7 @@ export function compileProofDeskReport(
   else if (nature.isOpinionPiece) assessment = 'OPINION';
   else if (isFactCheck) assessment = 'FACT_CHECK';
   else if (contradicted > 0 || factCheckDebunk) assessment = 'CONTRADICTED';
-  else if (contradicted === 0 && mixed === 0 && predictionsCount === 0 && (supported >= 2 || (supported === 1 && (credibilityScore ?? 0) >= 72))) assessment = 'SUPPORTED';
+  else if (contradicted === 0 && mixed === 0 && predictionsCount === 0 && (supported >= 2 || (supported === 1 && ((credibilityScore ?? 0) >= 72 || (actualClaimsCount === 1 && leadSupInd >= 3))))) assessment = 'SUPPORTED';
   else if (supported > 0 || partiallySupported > 0 || widelyReportedUnverified > 0 || predictionsCount > 0 || mixed > 0) assessment = 'MIXED';
 
   const resolvedFacts = supported + partiallySupported + contradicted;

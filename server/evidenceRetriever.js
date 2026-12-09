@@ -1745,8 +1745,14 @@ const EVIDENCE_TOKEN_NORMALIZATION = {
   enquires: 'probe',
   deaths: 'death',
   died: 'death',
+  dies: 'death',
+  dying: 'death',
   dead: 'death',
   deceased: 'death',
+  obituary: 'death',
+  killed: 'death',
+  murdered: 'death',
+  assassinated: 'death',
   lives: 'death',
   hospitalised: 'hospitalize',
   hospitalized: 'hospitalize',
@@ -2302,13 +2308,26 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
     }
   }
 
-  // Scrub unrelated idiomatic/metaphorical distractors before checking death or extraordinary predicate matches
+  // Scrub unrelated idiomatic/metaphorical/inanimate-subject distractors before checking death or extraordinary predicate matches
   let scrubbedPredicateLower = cleanSnippetLower;
   if (profile.isDirectPersonDeathClaim) {
-    scrubbedPredicateLower = scrubbedPredicateLower.replace(
-      /\b(?:(?:mother|father|parent|parents|brother|sister|wife|husband|son|daughter|friend|soldier|troops|victims?|people|civilians?|workers?|pilgrims?|passengers?)(?:['’]s)?\s+(?:dead|deaths?)|dead\s+(?:mother|father|parent|parents|brother|sister|wife|husband|son|daughter|friend|battery|batteries|end|heat|link|lock|weight|silence|calm|last|wrong)|(?:condoles?|mourns?|mourning|condolences?\s+(?:over|on)|death\s+toll)\s+[^.;]{0,40}|\b\d+\s+(?:dead|killed|deaths?)\b|\bdeaths?\s+of\s+\d+\b|brain\s+dead|drop\s+dead|playing\s+dead)\b/g,
-      ' '
-    );
+    scrubbedPredicateLower = scrubbedPredicateLower
+      .replace(
+        /\b(?:quote\s+of\s+the\s+day|i['’]?d\s+have\s+to\s+be\s+dead|have\s+to\s+be\s+dead|nobody\s+died|no\s+one\s+died|did\s+not\s+die|didn['’]?t\s+die|not\s+dead|death\s+hoax|alive\s+and\s+well)\b/g,
+        ' '
+      )
+      .replace(
+        /\b(?:honors?|pays?\s+tribute(?:\s+to)?|remembers?|tributes?\s+to|known\s+for\s+(?:guiding|mentoring|producing|writing|working\s+with))\s+[^.;:]{0,65}?\b(?:death|died|dies|dead(?:\s+at\s+\d+)?|passing|legacy)\b/g,
+        ' '
+      )
+      .replace(
+        /\b(?:(?:mother|father|parent|parents|brother|sister|wife|husband|son|daughter|friend|soldier|troops|victims?|people|civilians?|workers?|pilgrims?|passengers?|children|black\s+children|his\s+father|her\s+father|his\s+mother|her\s+mother|the\s+ball)(?:['’]s)?\s+(?:dead|deaths?|died|dies|passed\s+away)|(?:his|her|their|my)\s+(?:father|mother|parent|parents|brother|sister|wife|husband|son|daughter|friend|coach|teammate|uncle|aunt|grandmother|grandfather|mentor)\s+(?:died|dies|is\s+dead|was\s+killed|passed\s+away)|dead\s+(?:mother|father|parent|parents|brother|sister|wife|husband|son|daughter|friend|battery|batteries|zones?|in\s+the\s+water|ends?|heat|link|lock|weight|silence|calm|last|wrong|set|space|time|air|pixels?)|(?:condoles?|mourns?|mourning|condolences?\s+(?:over|on)|death\s+toll|(?:preventable\s+)?deaths?\s+of)\s+[^.;]{0,45}|\b\d+\s+(?:dead|killed|deaths?)\b|\bdeaths?\s+of\s+\d+\b|brain\s+dead|drop\s+dead|playing\s+dead|mercifully\s+dead|after\s+death)\b/g,
+        ' '
+      )
+      .replace(
+        /\b(?:merger|deal|talks?|negotiations?|plan|plans|proposal|bill|legislation|project|startup|company|product|vehicle|car|truck|cybertruck|model|phone|app|game|show|series|movie|franchise|career|campaign|dream|hope|hopes|alliance|partnership|tie-up|accord|treaty|thesis)\b[^.;:!?]{0,45}?\b(?:is|are|was|were)?\s*dead(?:\s+at\s+\d+|\s+in\s+the\s+water)?\b/g,
+        ' '
+      );
   }
   if (profile.isSupernaturalClaim || profile.eventTokens.includes('ghost') || profile.eventTokens.includes('fly')) {
     scrubbedPredicateLower = scrubbedPredicateLower.replace(
@@ -2369,7 +2388,8 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
       'not true', 'baseless', 'did not say', 'never said', 'misinformation', 'disinformation'
     ]
     : [
-      'false', 'fake', 'hoax', 'debunk', 'untrue', 'misleading', 'fact check',
+      'false', 'fake', 'hoax', 'debunk', 'debunked', 'untrue', 'misleading', 'fact check',
+      'fact from fiction', 'fact vs fiction', 'fact vs. fiction',
       'denied by', 'refuted', 'fabricated', 'no evidence', 'not true', 'clarifies',
       'baseless', 'did not say', 'never said', 'conspiracy theory', 'conspiracy',
       'misinformation', 'disinformation', 'myth', 'dangerous to drink', 'do not drink',
@@ -2381,9 +2401,13 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
     !claimHasNegation &&
     !claimIsReportedDispute &&
     !/\bnot\s+yet\b/i.test(scrubbedContradictionText) &&
-    /\b(?:(?:was|were|is|are|did|does|has|have|had)\s+not\s+(?:declared?|named|ranked|awarded|selected|chosen|recognized|recognised|announced|approved|issued|passed|enacted|launched|mandated|ordered|banned|caused|transmitted|implanted|cured|existed|occurred|happened)|never\s+(?:declared?|named|ranked|awarded|announced|approved|issued|banned|existed)|does\s+not\s+(?:rank|name|award|declare|exist|cause|cure))\b/i.exec(scrubbedContradictionText);
+    (
+      /^(?:no|false|fake|hoax)\s*[:,]\s+/i.exec(scrubbedContradictionText) ||
+      /\b(?:(?:(?:was|were|is|are|did|does|do|has|have|had)\s+not|(?:isn|aren|wasn|weren|didn|doesn|don|hasn|haven|hadn|can|won)['’]t|cannot)\s+(?:declared?|named|ranked|awarded|selected|chosen|recognized|recognised|announced|approved|issued|passed|enacted|launched|mandated|ordered|banned|caused|cause|transmitted|implanted|cured|cure|killed|kill|spread|admitted|admit|confirmed|confirm|contained|contain|resigned|resign|died|die|joined|join|arrested|arrest|jailed|jail|existed|exist|occurred|occur|happened|happen)|never\s+(?:declared?|named|ranked|awarded|announced|approved|issued|banned|existed|admitted|resigned|joined|killed|cured))\b/i.exec(scrubbedContradictionText)
+    );
 
-  if (!isUnverifiedAggregator && !consistency.conflict && coreMatchCount >= 3 && detailMatchScore >= 28) {
+  const minCoreForContradict = 3;
+  if (!isUnverifiedAggregator && !consistency.conflict && coreMatchCount >= minCoreForContradict && detailMatchScore >= 28) {
     if (directNegationRefutation) {
       return {
         stance: 'CONTRADICT',
@@ -2442,7 +2466,8 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
     'drawn', 'draw', 'drew', 'leads', 'trails', 'wins', 'won', 'defeated', 'beat',
     'signed', 'passed', 'elected', 'vetoed', 'acquired', 'merged', 'convicted',
     'appointed', 'appoints', 'notifies', 'notified', 'ordered', 'orders',
-    'constituted', 'constitutes', 'names', 'named', 'probe', 'dead', 'died',
+    'constituted', 'constitutes', 'names', 'named', 'probe', 'dead', 'died', 'dies', 'confirms',
+    'passed away', 'killed', 'murdered', 'assassinated', 'obituary',
     'death toll', 'toll rises', 'sealed', 'arrested', 'detained', 'raided', 'seized', 'collected',
     'all out', 'bowled out', 'bundled out', 'bundle', 'innings', 'lead', 'trails', 'trailed', 'highlights', 'stumps',
     'stripped', 'removed', 'dropped', 'scrapped', 'blocked', 'rejected', 'backed', 'stolen',
@@ -2459,14 +2484,59 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
     (eventActionHits >= 1 && profile.coreTokens.length <= 5 && dateOrCoreNumberHits >= 1) ||
     (profile.coreTokens.length <= 4 && coreMatchRatio >= 0.75 && hasConfirmationCue);
   const hasSubjectSpecificAnchor = distinctiveCoreCount < 2 || distinctiveCoreHits >= 2;
-  const hasDeathPredicateIfRequired =
-    !profile.isDirectPersonDeathClaim ||
-    scrubbedNormTokens.has('death') ||
-    /\b(?:dead|died|dies|killed|murdered|assassinated|passed\s+away|obituary)\b/i.test(scrubbedPredicateLower);
-
   const nonTitlePersonTokens = Array.from(profile.personTokens).filter(
-    t => !['pm', 'cm', 'dr', 'president', 'king', 'queen', 'minister', 'justice', 'judge'].includes(t)
+    t => !['pm', 'cm', 'dr', 'president', 'king', 'queen', 'minister', 'prime', 'chief', 'justice', 'judge'].includes(t)
   );
+  const hasDirectPersonDeathMatch = () => {
+    if (!profile.isDirectPersonDeathClaim) return true;
+    const rawDeathMatch = scrubbedNormTokens.has('death') || /\b(?:dead|died|dies|killed|murdered|assassinated|passed\s+away|obituary)\b/i.test(scrubbedPredicateLower);
+    if (!rawDeathMatch) return false;
+    if (nonTitlePersonTokens.length === 0) return false;
+    const primaryPersonTokens = nonTitlePersonTokens.length >= 2 ? [nonTitlePersonTokens[nonTitlePersonTokens.length - 1]] : nonTitlePersonTokens;
+    return primaryPersonTokens.some(p => {
+      const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardRegex = new RegExp(`\\b${esc}\\b([^.;:!?]{0,42}?)\\b(?:(?:is|was|found|declared|confirmed|pronounced)\\s+dead|died|dies|passed\\s+away|passes\\s+away|was\\s+killed|shot\\s+dead|murdered|assassinated|dead\\s+(?:at|aged)\\s+\\d+)\\b`, 'i');
+      const fMatch = forwardRegex.exec(scrubbedPredicateLower);
+      if (fMatch) {
+        const between = fMatch[1] || '';
+        const hasNonPersonPossessiveOrSubject = /(?:'s|’s)\s+(?:merger|deal|talks?|cybertruck|vehicle|car|company|plan|project|mother|father|parent|wife|husband|son|daughter|actions?)|[‘'"“”]|\b(?:merger|deal|talks?|cybertruck|vehicle|zone|children|nobody|no\s+one|said|says|his\s+father|her\s+father|his\s+mother|her\s+mother|their\s+(?:father|mother|friend|coach|teammate)|the\s+ball|ball|known\s+for|honors?|legacy|after\s+death|guiding|singer|lyrics)\b/i.test(between);
+        if (!hasNonPersonPossessiveOrSubject) return true;
+      }
+      const backwardRegex = new RegExp(`\\b(?:death|passing|demise|assassination|murder|killing|obituary)\\s+(?:of\\s+)?(?:[a-z.]{2,15}\\s+){0,3}\\b${esc}\\b|\\bobituary\\s*:[^.;:]{0,30}\\b${esc}\\b`, 'i');
+      return backwardRegex.test(scrubbedPredicateLower);
+    });
+  };
+  const hasDeathPredicateIfRequired = hasDirectPersonDeathMatch();
+
+  // Require secondary distinct uppercase acronyms introduced in conjunctive actions (e.g. "retired and joined WWE") to appear in evidence
+  const joinedEntityAcronyms = Array.from(
+    new Set(
+      Array.from(profile.rawClaimText.matchAll(/\band\s+(?:joined|signed\s+with|moved\s+to|acquired|bought|merged\s+with|entered)\s+([A-Z]{2,8})\b/g))
+        .map(m => m[1].toLowerCase())
+    )
+  );
+  const hasMissingCriticalAcronym =
+    joinedEntityAcronyms.length > 0 &&
+    joinedEntityAcronyms.some(acr => !snippetMatchesNormalizedTerm(cleanSnippetLower, snippetNormTokens, acr));
+
+  // Guard personal political/legal actions ("X resigned", "Y arrested and jailed") against third-party subjects ("Minister Bittu resigns from Modi cabinet", "man jailed for Trump meme")
+  const isPersonalPoliticalOrLegalClaim =
+    nonTitlePersonTokens.length >= 1 &&
+    /\b(?:resigned|stepped\s+down|arrested|jailed|imprisoned|convicted|indicted|impeached)\b/i.test(profile.rawClaimText);
+  const hasThirdPartyActionMismatch = (() => {
+    if (!isPersonalPoliticalOrLegalClaim) return false;
+    return nonTitlePersonTokens.some(tok => {
+      const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const thirdPartyPatterns = [
+        new RegExp(`\\bfrom\\s+(?:[a-z.'’]+\\s+){0,3}${esc}(?:['’]s)?\\s+(?:cabinet|government|ministry|party|administration|team)\\b`, 'i'),
+        new RegExp(`\\b${esc}\\b[^.;:]{0,35}\\bafter\\s+[^.;:]{0,45}\\b(?:resigns|resigned|stepped\\s+down|arrested|jailed)\\b`, 'i'),
+        new RegExp(`\\b(?:man|woman|minister|leader|senator|lawmaker|aide|critic|supporter|protester)\\b[^.;:]{0,40}\\b(?:jailed|arrested|resigns|resigned)\\b[^.;:]{0,30}\\b(?:for|over|from)\\b[^.;:]{0,25}\\b${esc}\\b`, 'i'),
+        new RegExp(`\\b${esc}\\b[^.;:]{0,40}\\bwanting\\s+(?:him|her|them)\\s+['’"]?jailed\\b`, 'i')
+      ];
+      return thirdPartyPatterns.some(rx => rx.test(cleanSnippetLower));
+    });
+  })();
+
   const hasPersonSubjectIfRequired =
     nonTitlePersonTokens.length === 0 ||
     nonTitlePersonTokens.some(p =>
@@ -2474,7 +2544,15 @@ export function evaluateEvidenceStance(claim, evidenceSnippet, articleTitle = ''
       (profile.compressedNameAliases || []).some(al => (al.first === p || al.second === p) && noSpaceSnippet.includes(al.joined))
     );
 
-  if (hasPersonSubjectIfRequired && hasSufficientEventAnchor && hasSubjectSpecificAnchor && hasDeathPredicateIfRequired && (coreMatchRatio >= 0.42 || (coreMatchRatio >= 0.30 && hasConfirmationCue))) {
+  if (
+    hasPersonSubjectIfRequired &&
+    hasSufficientEventAnchor &&
+    hasSubjectSpecificAnchor &&
+    hasDeathPredicateIfRequired &&
+    !hasMissingCriticalAcronym &&
+    !hasThirdPartyActionMismatch &&
+    (coreMatchRatio >= 0.42 || (coreMatchRatio >= 0.30 && hasConfirmationCue))
+  ) {
     return {
       stance: 'SUPPORT',
       detailMatchScore,

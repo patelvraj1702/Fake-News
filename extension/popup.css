@@ -463,3 +463,26 @@ body {
   align-items: center;
   gap: 4px;
 }
+
+.highlight-hint {
+  font-size: 10px;
+  line-height: 1.4;
+  color: #78716c;
+  text-align: center;
+  margin-top: 4px;
+}
+
+.highlight-hint .hint-green {
+  color: #047857;
+  font-weight: 600;
+}
+
+.highlight-hint .hint-amber {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.highlight-hint .hint-red {
+  color: #b91c1c;
+  font-weight: 600;
+}
