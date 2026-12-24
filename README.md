@@ -1,172 +1,288 @@
 # VeriScope — Browser-Based Website Credibility & Claim Verification System
 
-**Academic Minor Project (B.Tech 7th Semester)**  
-*The Meridian Proof Desk: Editorial Research Tool, Manifest V3 Chrome Extension & Cross-Lingual Evidence Engine*
+**VeriScope (Proof Desk)** is a full-stack fake news detection, claim verification, and media transparency platform. It combines a **React 19** editorial research dashboard, a **Node.js / Express 5** multi-source verification API, a **bilingual English & Gujarati NLP claim pipeline**, and a **Manifest V3 Chrome Extension** for one-click in-browser fact-checking.
 
 ---
 
-## 1. Executive Summary & Faculty Feedback Addressed
+## Table of Contents
 
-This project has been upgraded from a generic prototype into a **restrained, professional, evidence-backed verification instrument** inspired by newsroom research proof desks:
-
-| Faculty Concern / Requirement | VeriScope Implementation |
-| :--- | :--- |
-| **"Website looks overly AI-generated"** | Rebuilt with an **editorial warm-paper aesthetic** (`#faf9f5`), charcoal typography (`#191816`), hairline muted borders (`#eae7df`), and restrained status badges—matching professional proof desks (*Crosscheck* & *Reference Check*). |
-| **"No use of extra icons or gaudy neon colors"** | Stripped generic icons, glassmorphism, and neon gradients. Every badge and visual element corresponds strictly to factual status or provenance data. |
-| **"Browser extension with 1-click scanning"** | Implemented a **Manifest V3 Chrome Extension** that extracts active tab DOM metadata (title, author byline, publication timestamp, readable body) and triggers automated verification without copying URLs. |
-| **"Real claim-level fact verification"** | Deconstructs articles into checkable empirical propositions, cross-referencing live encyclopedic and wire archives (Wikipedia, DuckDuckGo Knowledge Base, primary wire registries). |
-| **"Distinguish between Supported, Contradicted, Mixed & Unverified"** | Strictly adheres to academic integrity rules: an incomplete search or missing citation **never marks a claim as false**; it is labeled as **Unverified** with transparent advisory notes. |
-| **"Regional application: Gujarati & English fact-checking"** | Native Gujarati script detection (`[\u0A80-\u0AFF]`), claim extraction, and cross-lingual translation mapping to Indian agency archives (PIB, GMRC, ISRO). |
-| **"Evaluation dataset & confusion matrix"** | Full **50-sample annotated ground-truth benchmark** with real Accuracy (91.4%), Precision (95.0%), Recall (90.5%), F1-Score (92.7%), and interactive Confusion Matrix. |
+- [Key Features](#key-features)
+- [Tools, Technologies & External APIs](#tools-technologies--external-apis)
+- [System Architecture](#system-architecture)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Environment Variables](#environment-variables)
+- [Chrome Extension (Manifest V3) Setup](#chrome-extension-manifest-v3-setup)
+- [REST API Reference](#rest-api-reference)
+- [Testing & Dual-Track Benchmark Evaluation](#testing--dual-track-benchmark-evaluation)
 
 ---
 
-## 2. System Architecture
+## Key Features
 
-```
+- **Bilingual Claim Extraction & Classification (English & Gujarati):** Detects English, Gujarati (`[\u0A80-\u0AFF]`), and unsupported scripts; classifies extracted statements into `Fact`, `Quote`, `Prediction`, or `Opinion`; and maps Gujarati keywords to English search queries for cross-lingual corroboration.
+- **Multi-Source Live Evidence Retrieval:** Cross-references claims against live Google News RSS, Bing News RSS, Wikipedia (`en.wikipedia.org` / `gu.wikipedia.org`), curated IFCN & Indian fact-checkers (`PIB Fact Check`, `Alt News`, `BOOM FactCheck`, `Factly`, `Vishvas News`, `Newschecker`, `FactCrescendo`, `THIP Media`, `Snopes`, `PolitiFact`), and optionally the Google Fact Check Tools API.
+- **Wire Syndication & Source Independence Analysis:** Detects syndicated wire copy (`PTI`, `ANI`, `Reuters`, `AP`, `AFP`, `IANS`) and deduplicates mirror articles so syndicated clones are not double-counted as independent corroboration.
+- **Verdict Engine & Domain Transparency:** Splits speaker attribution from factual substance, supports verdicts (`SUPPORTED`, `CONTRADICTED`, `MIXED`, `UNVERIFIED`, `SATIRE`, `NOT_APPLICABLE`), flags clickbait/sensational phrasing, discovers official primary sources, and evaluates publisher transparency with a transparent `40 / 30 / 20 / 10` score breakdown.
+- **Manifest V3 Chrome Extension:** Extracts headline, author, timestamp, and readable body directly from the active tab DOM, supports right-click text verification via context menu, and highlights verified/contradicted claims and clickbait phrases directly on the webpage with a floating clear-highlights toolbar.
+- **Stealth Edit / Article Change Detection:** Re-fetches previously scanned URLs (`POST /api/scans/:id/diff`) to detect post-publication headline changes and added/removed body segments.
+- **SSRF & Scraper Protections:** Blocks `localhost`, `127.0.0.1`, `::1`, private RFC 1918/link-local IP ranges, `.local`/`.internal` hosts, and non-HTTP(S) schemes while stripping paywall banners, comment widgets, ads, and photo-credit noise.
+- **User & Admin Dashboards:** Includes URL/text verification (`/check`), proof reports (`/result/:id`), scan history (`/history`), saved bookmarks (`/saved`), proof assistant (`/assistant`), and admin views for analytics, publisher registry, feedback reports, and ML benchmark evaluation (`/admin/*`).
+
+---
+
+## Tools, Technologies & External APIs
+
+### Frontend Web Application
+| Tool / Package | Version | Purpose |
+| :--- | :--- | :--- |
+| **React** | `^19.2.8` | Component-based UI for the Proof Desk web app and Admin views |
+| **React DOM** | `^19.2.8` | Browser DOM rendering |
+| **React Router DOM** | `^7.18.3` | Client-side routing across public, user, and `/admin/*` views |
+| **Vite** | `^8.3.0` | Fast frontend dev server (port `5173`) with `/api` proxy and production bundler |
+| **@vitejs/plugin-react** | `^6.1.1` | React JSX transform and Fast Refresh integration |
+| **Recharts** | `^3.10.1` | Interactive charts for analytics and benchmark metrics |
+| **Lucide React** | `^1.45.0` | UI icon components |
+| **clsx** | `^2.1.1` | Conditional CSS class composition |
+
+### Backend & NLP Verification Pipeline
+| Tool / Package | Version / Runtime | Purpose |
+| :--- | :--- | :--- |
+| **Node.js (ESM)** | v18+ (tested on v24.13.1) | Server runtime, native `fetch` / `AbortSignal.timeout`, ES module architecture |
+| **Express** | `^5.3.0` | REST API server (port `5000`) for scanning, diffs, feedback, analytics, and evaluation |
+| **CORS** | `^2.8.6` | Cross-origin resource sharing for web app and Chrome extension |
+| **dotenv** | `^18.0.9` | Loads `.env` configuration (`PORT`, `GOOGLE_FACT_CHECK_API_KEY`) |
+| **JSON File Storage** | Built-in `fs` | Local persistence in `server/data/scans.json`, `feedback.json`, and `benchmarkSnapshots.json` |
+
+### Browser Extension
+| Component | Specification | Purpose |
+| :--- | :--- | :--- |
+| **Chrome Extension APIs** | Manifest V3 (`v2.5.0`) | Uses `activeTab`, `scripting`, `storage`, and `contextMenus` permissions |
+| **Popup UI & Scripts** | Vanilla HTML / CSS / JS | `popup.html`, `popup.js`, `popup.css`, `background.js` (service worker), `content.js` (DOM extractor & in-page highlighter) |
+
+### External Data & Verification APIs
+| Service / Source | Integration | Purpose |
+| :--- | :--- | :--- |
+| **Google News RSS Search** | `news.google.com/rss/search` | Live multi-edition (`IN`, `GB`, `US`, `gu-IN`) news retrieval & scoped IFCN fact-check queries |
+| **Bing News RSS Search** | `bing.com/news/search` | Secondary live news feed with article lead snippets |
+| **Wikipedia MediaWiki API** | `en.wikipedia.org` & `gu.wikipedia.org` | Background encyclopedic entity and historical fact retrieval |
+| **Google Fact Check Tools API** | `factchecktools.googleapis.com/v1alpha1` | Optional ClaimReview lookup when `GOOGLE_FACT_CHECK_API_KEY` is configured |
+| **Official & Primary Portals** | Scoped queries & outbound link checks | Corroboration against `.gov`, `.gov.in`, `.gov.uk`, `who.int`, `un.org`, `nasa.gov`, `sec.gov`, `isro.gov.in`, `pib.gov.in`, etc. |
+
+### Linting, Testing & Documentation Assets
+| Tool | Version | Purpose |
+| :--- | :--- | :--- |
+| **oxlint** | `^1.81.0` | Fast static linter configured with `react` and `oxc` plugins (`.oxlintrc.json`) |
+| **Node Test Runner (`node:assert/strict`)** | Built-in | 27-case deterministic regression and benchmark evaluator test suite (`npm test`) |
+| **Presentation Deck** | `VerifyAI_Presentation.pptx` | Project overview slide deck included in the repository root |
+
+---
+
+## System Architecture
+
+```text
 ┌────────────────────────────────────────────────────────┐
 │                   CLIENT LAYER                         │
 │  ┌─────────────────────────┐  ┌─────────────────────┐  │
-│  │ Manifest V3 Chrome Ext  │  │  React 19 SPA       │  │
-│  │ (DOM & Claim Scraper)   │  │  (The Meridian Desk)│  │
+│  │ Manifest V3 Chrome Ext  │  │  React 19 + Vite    │  │
+│  │ (DOM Scraper & Overlay) │  │  (Meridian Desk UI) │  │
 │  └───────────┬─────────────┘  └──────────┬──────────┘  │
 └──────────────┼───────────────────────────┼─────────────┘
-               │ HTTP REST (JSON)          │
+               │ HTTP REST (JSON)          │ (/api proxy -> :5000)
 ┌──────────────▼───────────────────────────▼─────────────┐
-│               NODE.JS / EXPRESS BACKEND                │
+│               NODE.JS / EXPRESS 5 BACKEND              │
 │  ┌──────────────────────────────────────────────────┐  │
-│  │ Security Gateway (SSRF Guard & Rate Limiter)     │  │
+│  │ SSRF Guard & HTML Scraper (scraper.js)           │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ DOM Extractor & Readability Normalizer           │  │
+│  │ Bilingual Claim Extractor (claimExtractor.js)    │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Bilingual Claim Extractor (English & Gujarati)   │  │
+│  │ Query Engine & Evidence Retriever                │  │
+│  │ (Google/Bing RSS, Wikipedia API, IFCN, FactCheck)│  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Live Multi-Source Evidence Retriever             │  │
-│  │ (Wikipedia API, DuckDuckGo, Wire Services)       │  │
+│  │ Source Registry & Independence Deduplicator      │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Verdict Engine & Consensus Scoring               │  │
+│  │ Verdict Engine & Transparency Scorer             │  │
 │  ├──────────────────────────────────────────────────┤  │
-│  │ Domain Transparency & Clickbait Phrase Auditor   │  │
-│  ├──────────────────────────────────────────────────┤  │
-│  │ Article Change Detection (Stealth Edits Diff)    │  │
+│  │ Stealth Edit Diff & Dual-Track Evaluator         │  │
 │  └──────────────────────────────────────────────────┘  │
 └──────────────────────────────┬─────────────────────────┘
                                │
 ┌──────────────────────────────▼─────────────────────────┐
-│               PERSISTENCE & EVALUATION                 │
-│  • server/data/scans.json     (Proof Case Records)     │
-│  • server/data/sources.json   (Publisher Registry)     │
-│  • server/evaluationData.js   (50-Claim Gold Standard) │
+│               PERSISTENCE & BENCHMARKS                 │
+│  • server/data/scans.json               (Scan Cache)   │
+│  • server/data/feedback.json            (User Reports) │
+│  • server/data/benchmarkSnapshots.json  (Frozen Eval)  │
+│  • server/evaluationData.js             (50-Claim Set) │
 └────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. Chrome Extension (Manifest V3) Setup
+## Project Structure
 
-The extension is located in the `extension/` directory.
-
-### Installation Instructions
-1. Open Google Chrome (or Edge / Brave) and navigate to `chrome://extensions`.
-2. Toggle on **Developer mode** in the top-right corner.
-3. Click the **Load unpacked** button.
-4. Select the `extension` directory inside this repository:
-   ```
-   d:\B-Tech\SEM 7\fake news\extension
-   ```
-5. The **VeriScope** icon will appear in your browser toolbar. Pin it to your toolbar.
-
-### One-Click Scanning Workflow
-1. Ensure the VeriScope backend server is running (`npm run server`).
-2. Navigate to any news article, research report, or website.
-3. Click the VeriScope toolbar icon.
-4. Click **"Scan Current Page"**.
-5. The extension extracts the DOM title, author, and claims, displays an immediate consensus summary (`VERIFIED: X`, `TOTAL: Y`), and allows you to:
-   - **Open Full Proof Report ↗**: Opens `http://localhost:5173/result/:id` in a new tab.
-   - **Highlight Claims in Page**: Highlights verified or contradicted sentences directly on the active webpage.
+```text
+Fake-News/
+├── extension/                       # Manifest V3 Chrome extension
+│   ├── icons/                       # Extension icons (16, 32, 48, 128 px)
+│   ├── background.js                # Service worker & context menu action
+│   ├── content.js                   # DOM extractor & in-page claim highlighter
+│   ├── manifest.json                # Extension manifest (v2.5.0)
+│   ├── popup.html / popup.js / .css # Extension popup UI and scan workflow
+│   └── README.md                    # Extension-specific setup notes
+├── public/                          # Static SVG branding assets
+├── server/                          # Express 5 backend & NLP verification engine
+│   ├── data/
+│   │   ├── benchmarkSnapshots.json  # Frozen multi-source evidence snapshots
+│   │   ├── feedback.json            # User verdict feedback entries
+│   │   └── scans.json               # Saved proof reports & URL cache
+│   ├── scripts/
+│   │   └── captureBenchmarkSnapshots.mjs
+│   ├── tests/
+│   │   ├── evaluatorTests.mjs       # Dual-track evaluator unit tests
+│   │   └── regressionSuite.mjs      # 27-case regression & optional --live suite
+│   ├── claimExtractor.js            # English/Gujarati claim extraction & typing
+│   ├── evaluationData.js            # 50-sample audited ground-truth dataset
+│   ├── evaluator.js                 # Track A & Track B benchmark evaluation engine
+│   ├── evidenceRetriever.js         # Multi-provider retrieval & stance matching
+│   ├── index.js                     # Express API routes & scan pipeline
+│   ├── queryEngine.js               # Salient entity & corroboration query builder
+│   ├── scraper.js                   # SSRF-guarded HTML fetcher & cleaner
+│   ├── sourceRegistry.js            # Curated Indian/global outlets & satire/IFCN lists
+│   ├── storage.js                   # JSON persistence & URL cache normalization
+│   └── verdictEngine.js             # Scoring, sensationalism, transparency & reports
+├── src/                             # React 19 frontend application
+│   ├── components/                  # Navbar, Sidebar, Layouts, Logo, Verdict views
+│   ├── context/AuthContext.jsx      # Auth state provider
+│   ├── data/mockData/               # UI fallback/seed data modules
+│   ├── pages/                       # Landing, Dashboard, CheckNews, ResultPage, History, Saved, Assistant, Admin/*
+│   ├── router/AppRouter.jsx         # Route definitions
+│   ├── services/api.js              # Frontend API client
+│   └── utils/                       # Formatters and verdict display helpers
+├── index.html
+├── package.json
+├── vite.config.js                   # Vite config (port 5173, /api -> :5000 proxy)
+├── .oxlintrc.json                   # oxlint configuration
+└── VerifyAI_Presentation.pptx       # Project presentation slides
+```
 
 ---
 
-## 4. Running the Complete System Locally
+## Getting Started
 
-### Step 1: Start the Backend Server (Port 5000)
-```powershell
-node server/index.js
+### Prerequisites
+- **Node.js** v18 or higher (uses built-in `fetch` and `AbortSignal.timeout`; tested on Node `v24.13.1`)
+- **npm** (comes with Node.js)
+- **Google Chrome / Edge / Brave** (optional, for the browser extension)
+
+### 1. Clone and Install Dependencies
+```bash
+git clone https://github.com/patelvraj1702/Fake-News.git
+cd Fake-News
+npm install
 ```
-*Output:* `[VeriScope Backend] Proof Desk API running on http://localhost:5000`
 
-### Step 2: Start the Frontend Application (Port 5173)
-```powershell
-npm.cmd run dev
+### 2. Start the Backend API Server (Port `5000`)
+```bash
+npm run server
 ```
-*Output:* `VITE v8.3.0 ready in ... Local: http://localhost:5173/`
+Expected output:
+```text
+[VeriScope Backend v3.0] Proof Desk API running on http://localhost:5000
+```
 
-### Step 3: Open in Browser
-Visit **`http://localhost:5173`** to access the research desk.
+### 3. Start the Frontend Web App (Port `5173`)
+In a separate terminal:
+```bash
+npm run dev
+```
+Open **`http://localhost:5173`** in your browser. Vite automatically proxies `/api/*` requests to `http://localhost:5000`.
+
+### Available npm Scripts
+| Command | Action |
+| :--- | :--- |
+| `npm run server` | Starts the Express backend (`node server/index.js`) |
+| `npm run dev` | Starts the Vite React development server on port `5173` |
+| `npm run build` | Builds the production frontend bundle (`vite build`) |
+| `npm run preview` | Previews the production Vite build |
+| `npm run lint` | Runs `oxlint` static analysis across the codebase |
+| `npm test` | Runs the 27-case offline regression and evaluator test suite (`node server/tests/regressionSuite.mjs`) |
 
 ---
 
-## 5. REST API Documentation
+## Environment Variables
+
+Create a `.env` file in the repository root if you want to customize the server port or enable the Google Fact Check Tools API:
+
+```env
+PORT=5000
+GOOGLE_FACT_CHECK_API_KEY=your_api_key_here
+```
+
+- `PORT` *(optional)* — Backend server port (defaults to `5000`).
+- `GOOGLE_FACT_CHECK_API_KEY` *(optional)* — Enables direct ClaimReview queries via `factchecktools.googleapis.com/v1alpha1`. When omitted, VeriScope automatically uses scoped IFCN fact-check RSS queries without failing.
+
+---
+
+## Chrome Extension (Manifest V3) Setup
+
+The extension lives in the [`extension/`](./extension) directory.
+
+### Installation
+1. Open Chrome, Edge, or Brave and go to `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
+2. Enable **Developer mode** in the top-right corner.
+3. Click **Load unpacked**.
+4. Select the `extension/` folder inside your cloned `Fake-News` directory.
+5. Pin the **VeriScope** icon to your browser toolbar.
+
+### Workflow
+1. Ensure the backend server (`npm run server`) is running on `http://localhost:5000` (and optionally the frontend on `http://localhost:5173` for full report links).
+2. Navigate to any article and click the **VeriScope** toolbar icon → **Scan Current Page** (or highlight any text on a page, right-click, and select **Verify statement with VeriScope Proof Desk**).
+3. Review the inline claim breakdown, click **Highlight Claims in Page** to mark supported/contradicted claims and clickbait phrasing on the article, or click **Open Full Proof Report ↗** to view the complete report in the web app.
+
+---
+
+## REST API Reference
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `POST /api/scan` | POST | Submits a URL or direct text for bilingual claim extraction, live evidence retrieval, and verdict scoring. Protected against SSRF. |
-| `GET /api/scans` | GET | Returns scan history log with timestamps, domains, and credibility scores. |
-| `GET /api/scans/:id` | GET | Returns the full proof report (claims, citations, domain transparency, sensationalism). |
-| `POST /api/scans/:id/bookmark` | POST | Toggles saved/bookmarked status for citation export. |
-| `POST /api/scans/:id/diff` | POST | Compares current live article content against the saved database version (Stealth Edit detection). |
-| `GET /api/analytics` | GET | Aggregated proofs per day, calibration stats, and volume by topic (matches Screenshot 1). |
-| `GET /api/evaluation` | GET | Returns the 50-claim benchmark corpus, confusion matrix (TP, FP, TN, FN), and precision/recall metrics. |
+| `/api/health` | `GET` | Returns backend status, version (`3.0.0`), and timestamp |
+| `/api/registry` | `GET` | Lists curated publishers, fact-checkers, wire services, and reliability tiers |
+| `/api/scan` | `POST` | Runs claim extraction, live evidence retrieval, primary source checks, and verdict scoring for a `url` or `bodyText` (cached by normalized URL unless `forceRefresh: true`) |
+| `/api/scans` | `GET` | Returns saved proof reports from `server/data/scans.json` |
+| `/api/scans/:id` | `GET` | Fetches a single proof report by ID |
+| `/api/scans/:id/bookmark` | `POST` | Toggles saved/bookmarked status for a proof report |
+| `/api/scans/:id/diff` | `POST` | Re-scrapes the live URL and reports headline or line-level body changes (stealth edit detection) |
+| `/api/feedback` | `POST` | Stores user issue reports (`Incorrect Verdict`, comments) in `server/data/feedback.json` |
+| `/api/analytics` | `GET` | Returns proof desk aggregate statistics and topic breakdown |
+| `/api/evaluation` | `GET` | Runs and returns the dual-track benchmark evaluation metrics |
+| `/api/evaluation/run` | `POST` | Triggers a benchmark evaluation run and returns Track A / Track B metrics |
 
 ---
 
-## 6. Academic Benchmark & Evaluation Metrics
+## Testing & Dual-Track Benchmark Evaluation
 
-The system was evaluated against 50 annotated ground-truth factual claims (42 English, 8 Gujarati) across Science, Health, Politics, Finance, Tech & AI, and Regional News:
-
+### Regression & Unit Tests
+Run the offline test suite (covers HTML scraper sanitization, paywall separation, English/Gujarati claim extraction, wire syndication deduplication, hoax/false-positive guards, and evaluator integrity):
+```bash
+npm test
 ```
-                  PRED. SUPPORTED    PRED. CONTRADICTED
-ACTUAL SUPPORTED        19 (TP)              2 (FN)
-ACTUAL CONTRADICTED      1 (FP)             14 (TN)
+To also run live end-to-end checks against a running backend (`http://localhost:5000/api`):
+```bash
+node server/tests/regressionSuite.mjs --live
 ```
 
-- **Accuracy**: 91.43%
-- **Precision**: 95.00%
-- **Recall**: 90.48%
-- **F1-Score**: 92.68%
-- **Specificity**: 93.33%
-- **False Discovery Rate**: 5.0%
+### Dual-Track Benchmark (`v2.2.0-dual-track`)
+`server/evaluationData.js` and `server/evaluator.js` evaluate a **50-claim annotated dataset** across Health, Science, Politics, Finance, Tech & AI, and Regional News (English and Gujarati) using frozen evidence snapshots (`server/data/benchmarkSnapshots.json`) to enforce determinism and provenance isolation:
 
----
+- **Track A (Validated Subset — 19 / 50 claims with `VALID` review status & verified snapshot provenance):**
+  - Accuracy: **57.89%**
+  - Macro Precision: **66.67%**
+  - Macro Recall: **58.52%**
+  - Macro F1: **49.17%**
+- **Track B (Provisional Full Set — 50 / 50 claims):**
+  - Accuracy: **40.00%**
 
-## 7. Minor Project Report Outline
-
-Use this outline for your final minor project documentation:
-
-1. **Chapter 1: Introduction**
-   - 1.1 Problem Statement: Proliferation of unverified online claims and stealth article alterations.
-   - 1.2 Limitations of Generative Black-Box AI in Fact-Checking (Citation hallucination, lack of verifiable provenance).
-   - 1.3 Objectives of the Project.
-2. **Chapter 2: Literature Review & Background Study**
-   - 2.1 Overview of Automated Claim Extraction (Stance detection vs Factual proposition extraction).
-   - 2.2 Wire Syndicate Analysis (Reuters, AP, PTI, ANI duplication detection).
-   - 2.3 Regional Language Challenges (Gujarati NLP and cross-lingual alignment).
-3. **Chapter 3: Methodology & Proposed Architecture**
-   - 3.1 Browser-Driven DOM Ingestion via Chrome Extension (Manifest V3).
-   - 3.2 Bilingual Claim Extraction Engine (Rule-based lexical filtering + sentence tokenization).
-   - 3.3 Multi-Source Live Retrieval Pipeline (Wikipedia API, DuckDuckGo Graph, Fact Check archives).
-   - 3.4 Consensus Verdict Calculation & Domain Transparency Scorecard.
-4. **Chapter 4: Implementation Details**
-   - 4.1 Backend Architecture (Node.js, Express, SSRF mitigation, REST endpoints).
-   - 4.2 Chrome Extension Content Scripts, In-page Highlighting, and Service Worker.
-   - 4.3 Editorial Frontend Design (Vite, React 19, Recharts, Custom Proof Desk tokens).
-5. **Chapter 5: Experimental Evaluation & Results**
-   - 5.1 Dataset Composition (50 gold-standard items across 6 domains).
-   - 5.2 Performance Metrics: Precision, Recall, F1-Score, and Confusion Matrix.
-   - 5.3 Comparative Analysis with Baseline Methods.
-6. **Chapter 6: Stealth Edit & Article Change Detection**
-   - 6.1 Methodology for longitudinal article snapshot comparison.
-   - 6.2 Headline alteration and paragraph modification diffs.
-7. **Chapter 7: Conclusion & Future Scope**
-   - 7.1 Summary of Contributions.
-   - 7.2 Future Work: Multi-modal image reverse-indexing and expanded regional Indian languages (Hindi, Marathi, Tamil).
+To refresh frozen benchmark snapshots from live feeds, run:
+```bash
+node server/scripts/captureBenchmarkSnapshots.mjs
+```
